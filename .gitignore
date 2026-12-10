@@ -4,4 +4,7 @@ dnsstats.log
 multiseed
 multiseed.v*
 multiseed.*s
+.venv/
+__pycache__/
+cf-uploader/__pycache__/
 

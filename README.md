@@ -55,13 +55,13 @@ sudo apt-get install ncurses-dev libncurses-dev libncurses5-dev libncursesw5-dev
 ### Step 2 - Download Source Code
 
 ```
-git clone https://github.com/team-exor/generic-seeder.git
+git clone https://github.com/dbkeys/multiseeder.git
 ```
 
 ### Step 3 - Navigate to Source Directory
 
 ```
-cd generic-seeder
+cd multiseeder
 ```
 
 ### Step 4 - Configure Seeder Settings
@@ -138,19 +138,19 @@ After adding the new iptables rule, the seeder app can be called without `sudo`,
 Instead of using the DNS seeder app to run your own DNS server, you can alternatively utilize a free [Cloudflare](https://www.cloudflare.com/) account to host the list of good nodes from your blockchain network. Extra setup is required before Cloudflare mode will work properly. Python 3+ and the Cloudflare Python API must be installed. Run the following cmds in the terminal, one line at a time:
 
 ```
-sudo apt-get install python3 python3-pip
-sudo pip3 install cloudflare
+sudo apt-get install python3 python3-venv python3-pip
+./scripts/setup-python-env.sh
+. .venv/bin/activate
 ```
 
-You must also fill in the Cloudflare API config section at the bottom of the `settings.conf` file.
+You must also fill in the Cloudflare API config section at the bottom of the `settings.conf` file. Prefer a scoped Cloudflare API token with only the target zone and DNS edit permissions. Credentials are read in this order: `CLOUDFLARE_API_TOKEN`, `cf_api_token`, then the legacy `cf_username` plus `cf_api_key` pair.
 
 **Example:**
 
 ```
 cf_domain="example.com"
 cf_domain_prefix="dnsseed"
-cf_username="your_cloudflare_username"
-cf_api_key="your_cloudflare_api_key"
+cf_api_token="your_scoped_cloudflare_api_token"
 cf_seed_dump="dnsseed.dump"
 ```
 
@@ -163,7 +163,8 @@ Run the seeder without the need to specify any additional options:
 Let the seeder app run for a few minutes until a `dnsseed.dump` file is generated, and then you can test Cloudflare mode:
 
 ```
-cd /path/to/seeder/cf-uploader && python3 seeder.py
+python cf-uploader/seeder.py --dry-run
+python cf-uploader/seeder.py
 ```
 
 Assuming no errors were reported, you can check that your seeder domain is working properly by running the following cmd in the format `nslookup {cf_domain_prefix}.{cf_domain}`:
@@ -197,11 +198,17 @@ Name:   dnsseed.example.com
 Address: 204.222.30.68
 ```
 
-Once configured correctly, it is recommended to set up a cron job that will automatically update the seeds list every 30 minutes or so:
+Once configured correctly, run the Cloudflare updater periodically:
 
 ```
-*/30 * * * * cd /path/to/seeder/cf-uploader && python3 seeder.py
+python cf-uploader/seeder.py --quiet
 ```
+
+For production Cloudflare mode, prefer the example systemd service and timer in `contrib/systemd/` instead of cron. Cloudflare answers public DNS queries, so the seeder host does not need inbound UDP/TCP 53 exposed. See `docs/CLOUDFLARE_MODE_HARDENING.md`.
+
+For BTG mainnet, testnet, and notenet, use the separate configurations and instance timers in [the three-network deployment guide](docs/BTG_THREE_NETWORKS.md). The uploader accepts `--config /usr/local/sDNS.BTG/settings.conf --allow-external-seed-dump`; a relative dump path resolves beside an explicitly selected config. Omitting `--config` preserves the repository-root layout.
+
+Each hostname is limited to 25 final records by default. Replacements are added and confirmed before stale records are deleted; failed API operations return a nonzero status. During replacement the old and new records may temporarily coexist. Dumps older than two hours are rejected by default. `x9` records contain only nodes advertising both network and witness services. Dry-run is entirely offline and reports desired records and the cleanup policy; exact additions/deletions remain unknown without querying current DNS.
 
 ## Command-Line Options
 

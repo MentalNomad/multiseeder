@@ -1,0 +1,23 @@
+[Unit]
+Description=BTG multiseeder crawler
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/multiseeder
+ExecStart=/opt/multiseeder/multiseed
+Restart=on-failure
+RestartSec=30
+User=multiseed
+Group=multiseed
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/usr/local/sDNS.BTG /usr/local/sDNS.TBTG /usr/local/sDNS.NBTG
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

@@ -1,51 +1,86 @@
-""" Simple config reading. """
+"""Simple config reading."""
 
-import os
-import logging
 import configparser
 import io
+import logging
+import os
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 
-def get_conf_file_contents():
+def repo_root():
+    return Path(__file__).resolve().parents[1]
 
-    """ Test for and read the contents of the config file. """
 
-    conf_file = '../settings.conf'
-    if os.path.exists(conf_file):
-        logger.info("Found conf file {}".format(conf_file))
-        file_content = ''
-        with open(conf_file, 'r') as f:
-            file_content = '[general]\n' + f.read()
-        return file_content
+def _strip_libconfig_comments(line):
+    in_quote = False
+    escaped = False
+    for index, char in enumerate(line):
+        if char == '"' and not escaped:
+            in_quote = not in_quote
+        if not in_quote and line[index:index + 2] == "//":
+            return line[:index].rstrip()
+        escaped = char == "\\" and not escaped
+        if char != "\\":
+            escaped = False
+    return line.rstrip()
+
+
+def _preprocess_contents(contents):
+    lines = ["[general]"]
+    for line in contents.splitlines():
+        stripped = _strip_libconfig_comments(line)
+        if stripped.strip():
+            lines.append(stripped)
+    return "\n".join(lines) + "\n"
+
+
+def get_conf_file_contents(conf_file=None):
+    path = Path(conf_file) if conf_file else repo_root() / "settings.conf"
+    if path.exists():
+        logger.info("Found conf file %s", path)
+        with open(path, "r", encoding="utf-8") as f:
+            return _preprocess_contents(f.read())
 
     return None
 
 
+def _clean_value(value):
+    if value is None:
+        return ""
+    value = value.strip()
+    if value.endswith(";"):
+        value = value[:-1].rstrip()
+    return value.strip('"')
+
+
 def read_config_section(config, section):
-
-    """ Read a section of a config file into a dict and return it. """
-
-    logger.info("Reading section {} from config.".format(section))
+    logger.info("Reading section %s from config.", section)
 
     configuration = {}
     options = config.options(section)
 
     for option in options:
-
         try:
-            configuration[option] = config.get(section, option)
-            logger.debug("Successfully read option {}: {}".format(option, configuration[option]))
-
+            configuration[option] = _clean_value(config.get(section, option))
+            if any(secret in option.lower() for secret in ("api_key", "api_token", "password", "secret")):
+                logger.debug("Successfully read option %s: <redacted>", option)
+            else:
+                logger.debug("Successfully read option %s: %s", option, configuration[option])
         except configparser.NoOptionError:
-            logger.warning("Could not read config option {} from section {}".format(option, section))
-            configuration[option] = None
+            logger.warning("Could not read config option %s from section %s", option, section)
+            configuration[option] = ""
 
+    configuration["cf_api_token"] = os.environ.get("CLOUDFLARE_API_TOKEN", configuration.get("cf_api_token", ""))
     return configuration
 
 
-def read_local_config():
+def read_local_config(conf_file=None):
+    contents = get_conf_file_contents(conf_file)
+    if contents is None:
+        raise FileNotFoundError("settings.conf not found")
+
     config_parser = configparser.RawConfigParser()
-    config_parser.readfp(io.StringIO(get_conf_file_contents()))
+    config_parser.read_file(io.StringIO(contents))
     return read_config_section(config_parser, "general")

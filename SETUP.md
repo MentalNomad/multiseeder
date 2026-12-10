@@ -1,5 +1,7 @@
 # DNS Seeder Setup Guide
 
+For BTG with Cloudflare-managed DNS, follow [BTG Three-Network Deployment](docs/BTG_THREE_NETWORKS.md). It covers the Free plan, scoped tokens, separate network configs, and instance timers. The legacy local-DNS instructions below are a separate deployment mode.
+
 The process of setting up a DNS seeder for use with a blockchain network includes two main components:
 
 1. DNS setup: This can be done using one of two methods: The original [Local DNS Server Setup](#local-dns-server-setup) method or the newer [Cloudflare Setup](#cloudflare-setup) method.
@@ -108,16 +110,17 @@ This section must be completed on a computer running the Linux operating system.
    Extra setup is required before CloudFlare mode will work properly. Python 3+ and the Cloudflare Python API must be installed. Run the following cmds in the terminal, one line at a time:
 
 ```
-sudo apt-get install python3 python3-pip
-sudo pip3 install cloudflare
+sudo apt-get install python3 python3-venv python3-pip
 ```   
+
+   After cloning the repository, run `./scripts/setup-python-env.sh` and `. .venv/bin/activate`.
    
 3. Download the latest copy of the generic DNS seeder app by running the following cmd in the terminal:
 
-   `git clone https://github.com/team-exor/generic-seeder.git`
+   `git clone https://github.com/dbkeys/multiseeder.git`
 4. Navigate to the newly downloaded DNS seeder app directory by running the following cmd in the terminal:
 
-   `cd generic-seeder`
+   `cd multiseeder`
 5. Create a default configuration file by running the following cmd in the terminal:
 
    `cp ./settings.conf.template ./settings.conf`
@@ -152,10 +155,11 @@ sudo pip3 install cloudflare
 - **seed_9 (Optional):** The 9th hardcoded ip address or domain to connect to. This is optional because only one seed node address is required to gain access to the whole blockchain.
 - **seed_10 (Optional):** The 10th hardcoded ip address or domain to connect to. This is optional because only one seed node address is required to gain access to the whole blockchain.
 - **cf_domain (Optional):** The domain name that you want to configure for use with Cloudflare and the DNS seeder app. **Ex:** example.com. This value is only required if you followed the [Cloudflare Setup](#cloudflare-setup).
-- **cf_domain_prefix (Optional):** The domain name prefix for the NS record that is configured for use with Cloudflare and the DNS seeder app. **Ex:** dnsseed. This value is only required if you followed the [Cloudflare Setup](#cloudflare-setup).
+- **cf_domain_prefix (Optional):** Relative seed hostname inside the Cloudflare zone, such as `mainnet.seed`. The uploader manages A/AAAA records at this name, not an NS delegation.
 - **cf_username (Optional):** The username (usually an email address) for the Cloudflare account that is configured for use with the DNS seeder app. **Ex:** email@example.com. This value is only required if you followed the [Cloudflare Setup](#cloudflare-setup).
-- **cf_api_key (Optional):** The API key for the Cloudflare account that is configured for use with the DNS seeder app. You can find this value by logging into your Cloudflare account, clicking on the domain you have configured for the DNS seeder, ensure you are on the Overview tab and scroll down to find and click on a link called "Get your API token". Open the "API Tokens" tab, then click the "View" button next to the "Global API Key" and enter your password to gain access to your API key. **Ex:** 4f387a3b17d9efde484951fb372dbcb2. This value is only required if you followed the [Cloudflare Setup](#cloudflare-setup).
-- **cf_seed_dump (Optional):** The name of the dump file with the list of "good" nodes that the Cloudflare script should look for. For now, this should always be set to `dnsseed.dump`, but may need to be changed in the future for more advanced setups. This value is only required if you followed the [Cloudflare Setup](#cloudflare-setup).
+- **cf_api_token (Optional):** Scoped API token; preferably supply it through `CLOUDFLARE_API_TOKEN` instead. Use Zone DNS Edit and Zone Read permissions for only the selected zone.
+- **cf_api_key (Optional):** Legacy global API key fallback paired with `cf_username`. Prefer a scoped token; credentials must not be committed.
+- **cf_seed_dump (Optional):** Seed dump path. With `--config`, relative paths resolve beside that config; otherwise they resolve at the repository root. Paths outside the repository require `--allow-external-seed-dump`.
 
 8. Compile the DNS seeder app by running the following cmd in the terminal:
 
@@ -182,10 +186,7 @@ sudo pip3 install cloudflare
    Change `/path/to/seeder/` so that it matches the location of where you installed the DNS Seeder app. After running this cmd, if everything went well and is working, you should be able to immediately run the following cmd in a terminal window and see results (Be sure to change `dnsseed.example.com` to your fully qualified NS record):<br /><br />
    `nslookup dnsseed.example.com`<br /><br />
    The IP addresses that are returned from the `nslookup` cmd are coming from your `dnsseed.dump` file, so you can always double-check by cross-referencing some of the IP addresses in both places.<br /><br />
-   Once you are sure that everything is working, it is recommended to set up a cron job that will automatically update the seeds list every 30 minutes or so by running the following cmd in a terminal:<br /><br />
-   `crontab -e`<br /><br />
-   Then add this line to the bottom of the crontab file that opens up (Be sure to change the `/path/to/seeder/` part so it matches the location of where you installed the DNS Seeder app):<br /><br />
-   `*/30 * * * * cd /path/to/seeder/cf-uploader && python3 seeder.py`
+   First run an offline plan from the repository root: `python cf-uploader/seeder.py --dry-run`. For three BTG networks, pass each config explicitly and use the separate systemd timers described in [BTG Three-Network Deployment](docs/BTG_THREE_NETWORKS.md). Do not schedule a second updater for the same hostname.
 
 11. **ONLY COMPLETE THIS STEP IF YOU ARE SETTING UP THE SEEDER USING THE [LOCAL DNS SERVER SETUP](#local-dns-server-setup) METHOD AND DO NOT WANT TO ALWAYS HAVE TO RUN THE SEEDER APP AS THE ROOT USER, OTHERWISE YOU MAY SKIP THIS STEP.**<br /><br />
    Because non-root users cannot access ports below 1024, an extra step is required to allow you to run the DNS server (which must always use port 53) without root privileges. There are two known workaround methods that both require a one-time command be executed as root:

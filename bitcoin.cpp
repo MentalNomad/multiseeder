@@ -23,6 +23,8 @@ class CNode {
   unsigned int nHeaderStart;
   unsigned int nMessageStart;
   int nVersion;
+  bool versionAccepted;
+  bool handshakeComplete;
   string strSubVer;
   int nStartingHeight;
   vector<CAddress> *vAddr;
@@ -105,6 +107,10 @@ class CNode {
   bool ProcessMessage(int _TempMainThreadNumber, string strCommand, CDataStream& vRecv) {
 //    printf("%s: RECV %s\n", ToString(you).c_str(), strCommand.c_str());
     if (strCommand == "version") {
+      if (versionAccepted) {
+        ban = 3600;
+        return true;
+      }
       int64 nTime;
       CAddress addrMe;
       CAddress addrFrom;
@@ -116,6 +122,12 @@ class CNode {
         vRecv >> strSubVer;
       if (!vRecv.empty())
         vRecv >> nStartingHeight;
+      if (nVersion < cfg_min_peer_proto_version[_TempMainThreadNumber]) {
+        ban = 3600;
+        doneAfter = 1;
+        return true;
+      }
+      versionAccepted = true;
       // Change version
       BeginMessage("verack");
       EndMessage();
@@ -124,12 +136,19 @@ class CNode {
     }
     
     if (strCommand == "verack") {
+      if (!versionAccepted) {
+        ban = 3600;
+        return true;
+      }
+      if (handshakeComplete)
+        return false;
+      handshakeComplete = true;
       this->vRecv.SetVersion(min(nVersion, cfg_protocol_version[_TempMainThreadNumber]));
       GotVersion();
       return false;
     }
     
-    if (strCommand == "addr" && vAddr) {
+    if (strCommand == "addr" && vAddr && handshakeComplete) {
       vector<CAddress> vAddrNew;
       vRecv >> vAddrNew;
       // printf("%s: got %i addresses\n", ToString(you).c_str(), (int)vAddrNew.size());
@@ -218,7 +237,7 @@ class CNode {
   }
   
 public:
-  CNode(int _TempMainThreadNumber, const CService& ip, vector<CAddress>* vAddrIn) : you(ip), nHeaderStart(-1), nMessageStart(-1), vAddr(vAddrIn), ban(0), doneAfter(0), nVersion(0) {
+  CNode(int _TempMainThreadNumber, const CService& ip, vector<CAddress>* vAddrIn) : you(ip), sock(INVALID_SOCKET), nHeaderStart(-1), nMessageStart(-1), vAddr(vAddrIn), ban(0), doneAfter(0), nVersion(0), versionAccepted(false), handshakeComplete(false), nStartingHeight(0) {
     vSend.SetType(SER_NETWORK);
     vSend.SetVersion(cfg_init_proto_version[_TempMainThreadNumber]);
     vRecv.SetType(SER_NETWORK);

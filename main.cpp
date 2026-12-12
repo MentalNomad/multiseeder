@@ -1186,8 +1186,9 @@ extern "C" void* MainThread(void* arg) {
     mbox[MainThreadNumber] = mbox_storage[MainThreadNumber].c_str();
   } else {
     // Email is set. Replace "@" with "."
-    mbox_storage[MainThreadNumber].assign(charReplace(mbox[MainThreadNumber], '@', '.'));
-    mbox[MainThreadNumber] = mbox_storage[MainThreadNumber].c_str();
+    auto& mailbox = mbox_storage[MainThreadNumber];
+    std::replace(mailbox.begin(), mailbox.end(), '@', '.');
+    mbox[MainThreadNumber] = mailbox.c_str();
   }
 
   

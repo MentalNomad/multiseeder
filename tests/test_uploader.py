@@ -240,7 +240,7 @@ class ConfigurationAndCLITests(unittest.TestCase):
 
     def test_token_and_legacy_sdk_constructors(self):
         base = {"cf_domain": "example.org", "cf_domain_prefix": "mainnet.seed", "cf_username": "a@example.org", "cf_api_key": "legacy"}
-        with patch.object(cf.CloudFlare, "CloudFlare") as constructor:
+        with patch("CloudFlare.CloudFlare") as constructor:
             cf.CloudflareSeeder.from_configuration(dict(base, cf_api_token="token"))
             self.assertEqual(constructor.call_args.kwargs["token"], "token")
             self.assertEqual(constructor.call_args.kwargs["email"], "")

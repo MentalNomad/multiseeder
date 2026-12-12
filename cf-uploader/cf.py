@@ -4,7 +4,6 @@ import ipaddress
 import logging
 import re
 
-import CloudFlare
 import errors
 
 logger = logging.getLogger(__name__)
@@ -46,6 +45,9 @@ class CloudflareSeeder(object):
 
     @staticmethod
     def from_configuration(configuration):
+        # Offline planning and --help only need the standard library.
+        import CloudFlare
+
         logger.debug("Creating CloudflareSeeder interface from configuration.")
 
         token = configuration.get("cf_api_token", "")

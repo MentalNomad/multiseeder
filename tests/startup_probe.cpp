@@ -4,6 +4,7 @@
 
 extern pthread_mutex_t mutex_mainthreadnumber;
 extern std::string* configPaths[];
+extern const char* mbox[];
 extern "C" void* MainThread(void* arg);
 
 int main(int argc, char** argv) {
@@ -17,6 +18,11 @@ int main(int argc, char** argv) {
         return 1;
     }
     pthread_mutex_unlock(&mutex_mainthreadnumber);
+    if (mbox[0] && std::string(mbox[0]) != "admin.example.org") {
+        std::cerr << "FAIL: unexpected SOA mailbox" << std::endl;
+        return 1;
+    }
+    if (mbox[0]) std::cout << "PASS: normalized mailbox" << std::endl;
     std::cout << "PASS: startup error released shared mutex" << std::endl;
     return 0;
 }

@@ -83,7 +83,8 @@ def read_seed_dump(seeds_file, valid_port, repo_root, allow_external=False,
             try:
                 ip_addr, port = _parse_seed_endpoint(components[0])
                 ip = ipaddress.ip_address(ip_addr)
-                if not ip.is_global or getattr(ip, "scope_id", None):
+                # ipaddress can classify multicast groups as global. Seeds must be unicast.
+                if not ip.is_global or ip.is_multicast or getattr(ip, "scope_id", None):
                     continue
                 if required_services or min_protocol:
                     if len(components) < 11:

@@ -13,8 +13,10 @@
 #include <curl/curl.h>
 #include <libconfig.h++>
 #include <ncurses.h>
+#include <memory>
 #include "bitcoin.h"
 #include "db.h"
+#include "validation.h"
 
 #include <fstream>
 #include <dirent.h> 
@@ -51,6 +53,10 @@ const char *mbox[SEEDER_COUNT]={0,};
 const char *ns[SEEDER_COUNT]={0,};
 const char *host[SEEDER_COUNT]={0,};
 const char *ip_addr[SEEDER_COUNT]={0,};
+string mbox_storage[SEEDER_COUNT];
+string ns_storage[SEEDER_COUNT];
+string host_storage[SEEDER_COUNT];
+string ip_addr_storage[SEEDER_COUNT];
 
 string* configPaths[SEEDER_COUNT]={0,};
 string* coinNames[SEEDER_COUNT]={0,};
@@ -183,14 +189,6 @@ public:
         }
 
         case 'a': {
-          /*if (strchr(optarg, ':')==NULL) {
-            char* ip4_addr = (char*) malloc(strlen(optarg)+8);
-            strcpy(ip4_addr, "::FFFF:");
-            strcat(ip4_addr, optarg);
-            ip_addr = ip4_addr;
-          } else {
-            ip_addr = optarg;
-          }*/
           break;
         }
 
@@ -548,7 +546,7 @@ bool is_numeric(char *string) {
 const char* charReplace(const char *str, char ch1, char ch2)
 {
     char *newStr = new char[strlen(str)+1];
-    int n = 0;
+    size_t n = 0;
 
     while(*str!='\0')
     {
@@ -564,6 +562,16 @@ const char* charReplace(const char *str, char ch1, char ch2)
     return (const char *)newStr;
 }
 
+bool SetConfigString(int MainThreadNumber, const char* setting, const std::string& value, std::string& storage, const char*& target, bool hostname=false, bool path=false) {
+    if (!IsPrintableNoControl(value) || (!value.empty() && hostname && !IsReasonableHostname(value)) || (!value.empty() && path && !IsReasonablePath(value))) {
+        std::cerr << "Error: invalid or too-long '" << setting << "' setting in " << *configPaths[MainThreadNumber] << std::endl;
+        return false;
+    }
+    storage = value;
+    target = storage.empty() ? nullptr : storage.c_str();
+    return true;
+}
+
 size_t writeCallback(char* buf, size_t size, size_t nmemb, void* up) {
 	int __TempMainThreadNumber = *(int*)up;
     for (int c = 0; c<size*nmemb; c++) {
@@ -576,14 +584,38 @@ size_t writeCallback(char* buf, size_t size, size_t nmemb, void* up) {
 long long int readBlockHeightFromExplorer(string sExplorerURL, int __TempMainThreadNumber) {
     long long  nReturn = -1;
 
+    if (!IsHttpsUrlNoWhitespace(sExplorerURL)) {
+        fprintf(stderr, "Error: explorer_url must be an https:// URL without whitespace or control characters.\n");
+        return nReturn;
+    }
+
     sCurrentBlock[__TempMainThreadNumber] = "";
     CURL* curl;
     curl_global_init(CURL_GLOBAL_ALL);
     curl = curl_easy_init();
+    if (!curl) {
+        curl_global_cleanup();
+        return nReturn;
+    }
     curl_easy_setopt(curl, CURLOPT_URL, sExplorerURL.c_str());
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+#if LIBCURL_VERSION_NUM >= 0x075500
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
+#else
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
+#endif
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, &writeCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &__TempMainThreadNumber);
-    curl_easy_perform(curl);
+    CURLcode res = curl_easy_perform(curl);
+    if (res != CURLE_OK) {
+        fprintf(stderr, "Error: explorer request failed: %s\n", curl_easy_strerror(res));
+    }
     curl_easy_cleanup(curl);
     curl_global_cleanup();
 
@@ -713,7 +745,8 @@ extern "C" void* ThreadDumper(void* _MainThreadNumber) {
 	  ostringstream osDump;
 	  osDump << "/usr/local/sDNS." << *coinNames[MainThreadNumber] << "/dnsseed.dump";
 	  
-      FILE *d = fopen(osDump.str().c_str(), "w");
+	  const std::string dumpTempPath = osDump.str() + ".new";
+	  FILE *d = fopen(dumpTempPath.c_str(), "w");
       if(!d)
       {
 	      move(5,5);
@@ -743,7 +776,10 @@ extern "C" void* ThreadDumper(void* _MainThreadNumber) {
         stat[3] += rep.uptime[3];
         stat[4] += rep.uptime[4];
       }
-      fclose(d);
+      const bool dumpWritten = ferror(d) == 0;
+      const int dumpClosed = fclose(d);
+      if (dumpWritten && dumpClosed == 0)
+        rename(dumpTempPath.c_str(), osDump.str().c_str());
       
 	  ostringstream osLog;
 	  osLog << "/usr/local/sDNS." << *coinNames[MainThreadNumber] << "/dnsstats.log";
@@ -1029,6 +1065,9 @@ extern "C" void* MainThread(void* arg) {
   int MainThreadNumber = *(int *)arg;
   
   pthread_mutex_lock(&mutex_mainthreadnumber);
+  // Release the startup lock on every configuration-error return.
+  std::unique_ptr<pthread_mutex_t, decltype(&pthread_mutex_unlock)> startup_lock(
+      &mutex_mainthreadnumber, &pthread_mutex_unlock);
   TempMainThreadNumber = MainThreadNumber;
   //if(MainThreadNumber == 1)
 //	  return nullptr;
@@ -1061,50 +1100,44 @@ extern "C" void* MainThread(void* arg) {
 
   
 	try {
-		const char* tmp = cfg.lookup("ip_addr").c_str();
-		const char* ip4_addr;
-		
-		if (strchr(tmp, ':') != nullptr) {
-            char* ip4_addr = (char*) malloc(strlen(tmp)+8);
-            strcpy(ip4_addr, "::FFFF:");
-            strcat(ip4_addr, tmp);
-            ip_addr[MainThreadNumber] = ip4_addr;
-          } else {
-            ip_addr[MainThreadNumber] = tmp;
+		std::string tmp = cfg.lookup("ip_addr").c_str();
+		if (tmp.find(':') == std::string::npos) {
+            tmp = "::FFFF:" + tmp;
           }
+          if (!SetConfigString(MainThreadNumber, "ip_addr", tmp, ip_addr_storage[MainThreadNumber], ip_addr[MainThreadNumber]))
+            return nullptr;
   } catch(const SettingNotFoundException &nfex) {
     //cerr << "" << endl;
-	ip_addr[MainThreadNumber] = "::";
+	ip_addr_storage[MainThreadNumber] = "::";
+	ip_addr[MainThreadNumber] = ip_addr_storage[MainThreadNumber].c_str();
   }
 
  
   
   try {
 		//printf("ns[MainThreadNumber] read\n");
-    ns[MainThreadNumber] = cfg.lookup("ns").c_str();
+    std::string ns_value = cfg.lookup("ns").c_str();
 	//printf("ns[MainThreadNumber]: %s\n", ns[MainThreadNumber]);
-	if(ns[MainThreadNumber][0] == 0){
-		//printf("ns[MainThreadNumber]: null\n");
-		ns[MainThreadNumber] = nullptr;
-	}
+	if (!SetConfigString(MainThreadNumber, "ns", ns_value, ns_storage[MainThreadNumber], ns[MainThreadNumber], true))
+		return nullptr;
   } catch(const SettingNotFoundException &nfex) {
     //cerr << "" << endl;
 	ns[MainThreadNumber] = nullptr;
   }
 
   try {
-    host[MainThreadNumber] = cfg.lookup("host").c_str();
-	if(host[MainThreadNumber][0] == 0)
-		host[MainThreadNumber] = nullptr;
+    std::string host_value = cfg.lookup("host").c_str();
+	if (!SetConfigString(MainThreadNumber, "host", host_value, host_storage[MainThreadNumber], host[MainThreadNumber], true))
+		return nullptr;
   } catch(const SettingNotFoundException &nfex) {
     //cerr << "" << endl;
 	host[MainThreadNumber] = nullptr;
   }
 
   try {
-    mbox[MainThreadNumber] = cfg.lookup("mbox").c_str();
-	if(mbox[MainThreadNumber][0] == 0)
-		mbox[MainThreadNumber] = nullptr;
+    std::string mbox_value = cfg.lookup("mbox").c_str();
+	if (!SetConfigString(MainThreadNumber, "mbox", mbox_value, mbox_storage[MainThreadNumber], mbox[MainThreadNumber]))
+		return nullptr;
   } catch(const SettingNotFoundException &nfex) {
     //cerr << "" << endl;
 	mbox[MainThreadNumber] = nullptr;
@@ -1149,10 +1182,13 @@ extern "C" void* MainThread(void* arg) {
   }
   if (mbox[MainThreadNumber] == NULL) {
     // No email set. Initialize to "" string
-    mbox[MainThreadNumber] = "";
+    mbox_storage[MainThreadNumber] = "";
+    mbox[MainThreadNumber] = mbox_storage[MainThreadNumber].c_str();
   } else {
     // Email is set. Replace "@" with "."
-    mbox[MainThreadNumber] = charReplace(mbox[MainThreadNumber], '@', '.');
+    auto& mailbox = mbox_storage[MainThreadNumber];
+    std::replace(mailbox.begin(), mailbox.end(), '@', '.');
+    mbox[MainThreadNumber] = mailbox.c_str();
   }
 
   
@@ -1215,6 +1251,10 @@ extern "C" void* MainThread(void* arg) {
   
   try {
     cfg_explorer_url[MainThreadNumber] = cfg.lookup("explorer_url").c_str();
+    if (!IsHttpsUrlNoWhitespace(cfg_explorer_url[MainThreadNumber])) {
+      cerr << "Error: 'explorer_url' must be empty or begin with https:// and contain no whitespace/control characters." << endl;
+      return nullptr;
+    }
 	//printf("EXPLORER URL: %s \n",&cfg_explorer_url[0]);
 	//cout << "EXPLORER URL: " << cfg_explorer_url;
 	//cin >> cfg_explorer_url2;
@@ -1225,6 +1265,10 @@ extern "C" void* MainThread(void* arg) {
   
   try {
     cfg_explorer_url2[MainThreadNumber] = cfg.lookup("second_explorer_url").c_str();
+	if (!IsHttpsUrlNoWhitespace(cfg_explorer_url2[MainThreadNumber])) {
+		cerr << "Error: 'second_explorer_url' must be empty or begin with https:// and contain no whitespace/control characters." << endl;
+		return nullptr;
+	}
 	if (cfg_explorer_url2[MainThreadNumber].compare("") && cfg_explorer_url[MainThreadNumber].compare("") == 0) {
 		cfg_explorer_url[MainThreadNumber] = cfg_explorer_url2[MainThreadNumber];
 		cfg_explorer_url2[MainThreadNumber] = "";
@@ -1303,7 +1347,7 @@ extern "C" void* MainThread(void* arg) {
 	         db[MainThreadNumber].ResetIgnores();
   }
   
-  pthread_mutex_unlock(&mutex_mainthreadnumber);
+  startup_lock.reset();
   
   
   fDumpAll = opts.fDumpAll;
@@ -1321,7 +1365,7 @@ extern "C" void* MainThread(void* arg) {
   
   pthread_t *threadDns=new pthread_t[nDnsThreads[MainThreadNumber]];
 	
-  if (fDNS) {
+  if (fDNS[MainThreadNumber]) {
     //move(4/*+2*MainThreadNumber*/,6);	 printw("%s on %s:%i", opts.host, opts.ns, opts.nPort);
     //printf("Starting %i DNS threads for %s on %s (port %i)...", opts.nDnsThreads, opts.host, opts.ns, opts.nPort);
     dnsThread[MainThreadNumber].clear();

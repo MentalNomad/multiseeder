@@ -10,6 +10,7 @@
 //extern int TempMainThreadNumber;
 extern long long int nCurrentBlock[SEEDER_COUNT];
 extern std::string sAppName;
+extern int cfg_min_peer_proto_version[SEEDER_COUNT];
 extern unsigned char cfg_message_start[SEEDER_COUNT][4];
 bool TestNode(int _TempMainThreadNumber, const CService &cip, int &ban, int &client, std::string &clientSV, int &blocks, bool &insync, std::vector<CAddress>* vAddr, uint64_t& services);
 

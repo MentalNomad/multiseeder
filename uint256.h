@@ -7,6 +7,7 @@
 
 #include "serialize.h"
 
+#include <cstdio>
 #include <limits.h>
 #include <string>
 #include <vector>
@@ -303,8 +304,11 @@ public:
     std::string GetHex() const
     {
         char psz[sizeof(pn)*2 + 1];
-        for (int i = 0; i < sizeof(pn); i++)
-            sprintf(psz + i*2, "%02x", ((unsigned char*)pn)[sizeof(pn) - i - 1]);
+        for (int i = 0; i < sizeof(pn); i++) {
+            int written = snprintf(psz + i*2, 3, "%02x", ((unsigned char*)pn)[sizeof(pn) - i - 1]);
+            if (written != 2)
+                return std::string();
+        }
         return std::string(psz, psz + sizeof(pn)*2);
     }
 

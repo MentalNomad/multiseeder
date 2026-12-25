@@ -1,0 +1,6 @@
+cloudflare==2.20.0
+# GHSA-6q48-6c7w-9gw2: remove the compromised emSign trust anchor.
+certifi>=2026.10.19
+# Security floors for Requests' transitive dependencies (see incident report).
+idna>=3.15
+urllib3>=2.8.0,<3

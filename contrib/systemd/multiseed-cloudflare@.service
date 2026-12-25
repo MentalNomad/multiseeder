@@ -1,0 +1,19 @@
+[Unit]
+Description=Update Cloudflare DNS seeds for BTG network %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=5min
+WorkingDirectory=/opt/multiseeder
+EnvironmentFile=-/etc/multiseeder/cloudflare.env
+ExecStart=/opt/multiseeder/.venv/bin/python /opt/multiseeder/cf-uploader/seeder.py --config /usr/local/sDNS.%i/settings.conf --allow-external-seed-dump --quiet
+User=multiseed
+Group=multiseed
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+CapabilityBoundingSet=
+AmbientCapabilities=

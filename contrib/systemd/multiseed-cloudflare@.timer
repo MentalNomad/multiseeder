@@ -1,0 +1,11 @@
+[Unit]
+Description=Update Cloudflare DNS seeds for BTG network %i every 30 minutes
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*-*-* *:00,30:00
+Persistent=true
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target

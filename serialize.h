@@ -42,7 +42,7 @@ typedef unsigned long long  uint64;
 #include <windows.h>
 // This is used to attempt to keep keying material out of swap
 // Note that VirtualLock does not provide this as a guarantee on Windows,
-// but, in practice, memory that has been VirtualLock'd almost never gets written to
+// but, in practice, memory that has been VirtualLock'd almost never reaches disk
 // the pagefile except in rare circumstances where memory is extremely low.
 #include <windows.h>
 #define mlock(p, n) VirtualLock((p), (n));

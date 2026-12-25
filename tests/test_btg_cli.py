@@ -1,17 +1,29 @@
 """Run the uploader with the three shipped BTG examples and synthetic dumps."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+NETWORKS = (("mainnet", 8338), ("testnet", 18338), ("notenet", 28338))
 
 
 class BTGCommandLineTests(unittest.TestCase):
+    @unittest.skipUnless((ROOT / ".git").exists() and shutil.which("git"), "requires a Git checkout")
+    def test_examples_are_tracked(self):
+        # An untracked local example can make the dry run pass but disappear from a clone.
+        tracked = subprocess.check_output(
+            ["git", "ls-files", "--", "Settings/"], cwd=ROOT, text=True
+        ).splitlines()
+        for network, _ in NETWORKS:
+            with self.subTest(network=network):
+                self.assertIn(f"Settings/BTG.{network}.settings.conf", tracked)
+
     def test_example_dry_runs(self):
-        for network, port in (("mainnet", 8338), ("testnet", 18338), ("notenet", 28338)):
+        for network, port in NETWORKS:
             with self.subTest(network=network), tempfile.TemporaryDirectory() as directory:
                 sample = ROOT / "Settings" / f"BTG.{network}.settings.conf"
                 config = Path(directory) / "settings.conf"
